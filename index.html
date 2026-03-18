@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <title>Sistema de Ponto</title>
+  <style>
+    body {font-family: Arial, sans-serif; background:#0f172a; color:white; text-align:center; margin:0;}
+    .box {background:#1e293b; padding:20px; margin:30px auto; width:320px; border-radius:10px; box-shadow:0 0 10px #00000055;}
+    input, button {margin:5px 0; padding:10px; width:90%; border-radius:5px; border:none; box-sizing:border-box;}
+    input {background:#0f172a; color:white;}
+    button {background:#22c55e; color:white; cursor:pointer; font-weight:bold;}
+    button:hover {background:#16a34a;}
+    .hidden {display:none;}
+    h2 {margin-top:0;}
+    #historico, #adminConteudo {text-align:left; max-height:300px; overflow-y:auto; margin-top:10px;}
+  </style>
+</head>
+<body>
+
+  <!-- LOGIN -->
+  <div id="login" class="box">
+    <h2>Login</h2>
+    <input id="loginEmail" placeholder="Email">
+    <input id="loginSenha" type="password" placeholder="Senha">
+    <button onclick="login()">Entrar</button>
+    <button onclick="mostrarCadastro()">Cadastrar</button>
+  </div>
+
+  <!-- CADASTRO -->
+  <div id="cadastro" class="box hidden">
+    <h2>Cadastro</h2>
+    <input id="nome" placeholder="Nome">
+    <input id="email" placeholder="Email">
+    <input id="senha" type="password" placeholder="Senha">
+    <button onclick="cadastrar()">Salvar</button>
+    <button onclick="voltarLogin()">Voltar</button>
+  </div>
+
+  <!-- PAINEL FUNCIONÁRIO -->
+  <div id="painel" class="box hidden">
+    <h2>Painel Funcionário</h2>
+    <button onclick="baterPonto()">Bater Ponto</button>
+    <button onclick="verHistorico()">Meu Histórico</button>
+    <button onclick="abrirAdmin()">Admin</button>
+    <button onclick="logout()">Sair</button>
+    <div id="historico"></div>
+  </div>
+
+  <!-- PAINEL ADMIN -->
+  <div id="admin" class="box hidden">
+    <h2>Painel Admin</h2>
+    <button onclick="listarFuncionarios()">Funcionários</button>
+    <button onclick="verTodosPontos()">Todos os Pontos</button>
+    <button onclick="relatorioFuncionario()">Relatório</button>
+    <button onclick="voltarPainel()">Voltar</button>
+    <div id="adminConteudo"></div>
+  </div>
+
+  <script type="module">
+    // IMPORTS FIREBASE
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { 
+      getFirestore, collection, addDoc, getDocs, deleteDoc, doc, query, where 
+    } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+    // 🔥 CONFIG FIREBASE (TROCAR PELOS DADOS REAIS DO SEU PROJETO)
+    const firebaseConfig = {
+      apiKey: "SUA_CHAVE_AQUI",
+      authDomain: "SEU_DOMINIO_AQUI",
+      projectId: "SEU_PROJETO_AQUI"
+      // se quiser, pode adicionar os outros campos também (storageBucket, appId, etc.)
+    };
+
+    // 🔐 ADMIN PADRÃO
+    const ADMIN_EMAIL = "admin@gmail.com";
+    const ADMIN_SENHA = "123456";
+
+    // INICIALIZA FIREBASE
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    // ELEMENTOS
+    const loginDiv = document.getElementById("login");
+    const cadastroDiv = document.getElementById("cadastro");
+    const painelDiv = document.getElementById("painel");
+    const adminDiv = document.getElementById("admin");
+    const historicoDiv = document.getElementById("historico");
+    const adminConteudoDiv = document.getElementById("adminConteudo");
+
+    const loginEmail = document.getElementById("loginEmail");
+    const loginSenha = document.getElementById("loginSenha");
+    const nomeInput = document.getElementById("nome");
+    const emailInput = document.getElementById("email");
+    const senhaInput = document.getElementById("senha");
+
+    // TELAS
+    window.mostrarCadastro = () => {
+      loginDiv.classList.add("hidden");
+      cadastroDiv.classList.remove("hidden");
+    };
+
+    window.voltarLogin = () => {
+      cadastroDiv.classList.add("hidden");
+      loginDiv.classList.remove("hidden");
+    };
+
+    window.voltarPainel = () => {
+      adminDiv.classList.add("hidden");
+      painelDiv.classList.remove("hidden");
+    };
+
+    // CADASTRO
+    window.cadastrar = async () => {
+      if (!nomeInput.value || !emailInput.value || !senhaInput.value) {
+        alert("Preencha todos os campos");
+        return;
+      }
+
+      try {
+        // impede email duplicado
+        const q = query(collection(db, "usuarios"), where("email", "==", emailInput.value));
+        const snap = await getDocs(q);
+        if (!snap.empty) {
+          alert("Email já cadastrado");
+          return;
+        }
+
+        await addDoc(collection(db, "usuarios"), {
+          nome: nomeInput.value,
+          email: emailInput.value,
+          senha: senhaInput.value
+        });
+
+        alert("Cadastrado com sucesso!");
+        nomeInput.value = "";
+        emailInput.value = "";
+        senhaInput.value = "";
+        voltarLogin();
+      } catch (e) {
+        console.error(e);
+        alert("Erro ao cadastrar");
+      }
+    };
+
+    // LOGIN
+    window.login = async () => {
+      const email = loginEmail.value;
+      const senha = loginSenha.value;
+
+      if (!email || !senha) {
+        alert("Preencha email e senha");
+        return;
+      }
+
+      // ADMIN DIRETO
+      if (email === ADMIN_EMAIL && senha === ADMIN_SENHA) {
+        localStorage.setItem("user", JSON.stringify({
+          nome: "Administrador",
+          email: ADMIN_EMAIL,
+          role: "admin"
+        }));
+        loginDiv.classList.add("hidden");
+        adminDiv.classList.remove("hidden");
+        return;
+      }
+
+      try {
+        const q = query(collection(db, "usuarios"), where("email", "==", email), where("senha", "==", senha));
+        const snap = await getDocs(q);
+
+        if (snap.empty) {
+          alert("Email ou senha inválidos");
+          return;
+        }
+
+        let user = null;
+        snap.forEach(d => {
+          user = d.data();
+        });
+
+        localStorage.setItem("user", JSON.stringify(user));
+        loginDiv.classList.add("hidden");
+        painelDiv.classList.remove("hidden");
+      } catch (e) {
+        console.error(e);
+        alert("Erro ao fazer login");
+      }
+    };
+
+    // PONTO
+    window.baterPonto = async () => {
+      const user = JSON.parse(localStorage.getItem("user"));
+      if (!user) {
+        alert("Faça login novamente");
+        location.reload();
+        return;
+      }
+
+      try {
+        const agora = new Date();
+        await addDoc(collection(db, "pontos"), {
+          nome: user.nome,
+          data: agora.toLocaleString(),
+          dia: agora.toLocaleDateString(),
+          hora: agora.toLocaleTimeString()
+        });
+        alert("Ponto registrado");
+      } catch (e) {
+        console.error(e);
+        alert("Erro ao registrar ponto");
+      }
+    };
+
+    // HISTÓRICO DO FUNCIONÁRIO
+    window.verHistorico = async () => {
+      const user = JSON.parse(localStorage.getItem("user"));
+      if (!user) {
+        alert("Faça login novamente");
+        location.reload();
+        return;
+      }
+
+      try {
+        const q = query(collection(db, "pontos"), where("nome", "==", user.nome));
+        const snap = await getDocs(q);
+
+        historicoDiv.innerHTML = "<h3>Histórico</h3>";
+        if (snap.empty) {
+          historicoDiv.innerHTML += "<p>Nenhum ponto registrado.</p>";
+          return;
+        }
+
+        snap.forEach(d => {
+          const p = d.data();
+          historicoDiv.innerHTML += `<p>${p.data}</p>`;
+        });
+      } catch (e) {
+        console.error(e);
+        alert("Erro ao carregar histórico");
+      }
+    };
+
+    // ABRIR ADMIN
+    window.abrirAdmin = () => {
+      const user = JSON.parse(localStorage.getItem("user"));
+      if (!user || user.email !== ADMIN_EMAIL) {
+        alert("Apenas o administrador pode acessar");
+        return;
+      }
+      painelDiv.classList.add("hidden");
+      adminDiv.classList.remove("hidden");
+    };
+
+    // LISTAR FUNCIONÁRIOS
+    window.listarFuncionarios = async () => {
+      try {
+        const snap = await getDocs(collection(db, "usuarios"));
+        adminConteudoDiv.innerHTML = "<h3>Funcionários</h3>";
+
+        if (snap.empty) {
+          adminConteudoDiv.innerHTML += "<p>Nenhum funcionário cadastrado.</p>";
+          return;
+        }
+
+        snap.forEach(docSnap => {
+          const u = docSnap.data();
+          const id = docSnap.id;
+          adminConteudoDiv.innerHTML += `
+            <div style="background:#334155; padding:10px; margin:5px; border-radius:5px;">
+              <p><strong>${u.nome}</strong> - ${u.email}</p>
+              <button onclick="deletarFuncionario('${id}')">Deletar</button>
+            </div>
+          `;
+        });
+      } catch (e) {
+        console.error(e);
+        alert("Erro ao listar funcionários");
+      }
+    };
+
+    // DELETAR FUNCIONÁRIO
+    window.deletarFuncionario = async (id) => {
+      if (!confirm("Deseja deletar este funcionário?")) return;
+      try {
+        await deleteDoc(doc(db, "usuarios", id));
+        alert("Funcionário deletado!");
+        listarFuncionarios();
+      } catch (e) {
+        console.error(e);
+        alert("Erro ao deletar funcionário");
+      }
+    };
+
+    // VER TODOS OS PONTOS
+    window.verTodosPontos = async () => {
+      try {
+        const snap = await getDocs(collection(db, "pontos"));
+        adminConteudoDiv.innerHTML = "<h3>Todos os Pontos</h3>";
+
+        if (snap.empty) {
+          adminConteudoDiv.innerHTML += "<p>Nenhum ponto registrado.</p>";
+          return;
+        }
+
+        snap.forEach(d => {
+          const p = d.data();
+          adminConteudoDiv.innerHTML += `<p>${p.nome} - ${p.data}</p>`;
+        });
+      } catch (e) {
+        console.error(e);
+        alert("Erro ao carregar pontos");
+      }
+    };
+
+    // RELATÓRIO POR FUNCIONÁRIO
+    window.relatorioFuncionario = async () => {
+      try {
+        const snap = await getDocs(collection(db, "usuarios"));
+        adminConteudoDiv.innerHTML = "<h3>Selecionar Funcionário</h3>";
+
+        if (snap.empty) {
+          adminConteudoDiv.innerHTML += "<p>Nenhum funcionário cadastrado.</p>";
+          return;
+        }
+
+        snap.forEach(docSnap => {
+          const u = docSnap.data();
+          adminConteudoDiv.innerHTML += `
+            <button style="margin:3px;" onclick="verRelatorio('${u.nome}')">${u.nome}</button>
+          `;
+        });
+      } catch (e) {
+        console.error(e);
+        alert("Erro ao carregar funcionários");
+      }
+    };
+
+    window.verRelatorio = async (nome) => {
+      try {
+        const q = query(collection(db, "pontos"), where("nome", "==", nome));
+        const snap = await getDocs(q);
+
+        adminConteudoDiv.innerHTML = `<h3>Relatório de ${nome}</h3>`;
+        let total = 0;
+
+        if (snap.empty) {
+          adminConteudoDiv.innerHTML += "<p>Nenhum ponto registrado.</p>";
+          return;
+        }
+
+        snap.forEach(d => {
+          const p = d.data();
+          adminConteudoDiv.innerHTML += `<p>${p.data}</p>`;
+          total++;
+        });
+
+        adminConteudoDiv.innerHTML += `<hr><p>Total de pontos: ${total}</p>`;
+      } catch (e) {
+        console.error(e);
+        alert("Erro ao gerar relatório");
+      }
+    };
+
+    // LOGOUT
+    window.logout = () => {
+      localStorage.removeItem("user");
+      location.reload();
+    };
+  </script>
+</body>
+</html>
